@@ -94,6 +94,15 @@ async function main(args, sandbox) {
     return hash.digest("hex");
   }
 
+  // Merge process.env so linter wrappers can resolve tools through PATH.
+  // Drop the runfiles variables, though: the js_binary launcher points them at the patcher's own
+  // runfiles, and a linter that trusts them (such as a rules_python binary) would look for its
+  // files there instead of in its own runfiles.
+  const linterEnv = Object.assign({}, process.env, config.env || {});
+  for (const name of ["RUNFILES_DIR", "RUNFILES_MANIFEST_FILE", "JAVA_RUNFILES"]) {
+    if (!(name in (config.env || {}))) delete linterEnv[name];
+  }
+
   let state = maxFixPasses > 1 ? await sourceState() : undefined;
   const seenStates = new Set([state]);
   let ret;
@@ -104,8 +113,7 @@ async function main(args, sandbox) {
     ret = childProcess.spawnSync(linter, spawnArgs, {
       stdio: "inherit",
       cwd: path.join(sandbox, config.chdir || "."),
-      // Merge process.env so linter wrappers can resolve tools through PATH.
-      env: Object.assign({}, process.env, config.env || {}),
+      env: linterEnv,
     });
     if (ret.error) {
       throw ret.error;
