@@ -30,4 +30,6 @@ bats_load_library "bats-assert"
 @test "should fail a hard lint build on SQLFluff findings" {
 	run bazel build --config=lint --output_groups=rules_lint_human --@rules_lint//lint:fail_on_violation //src:hello
 	assert_failure
+	assert_output --partial "src/hello.sql"
+	assert_output --partial "CP01"
 }

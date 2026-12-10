@@ -47,6 +47,16 @@ _MNEMONIC = "AspectRulesLintSQLFluff"
 _JQ_TOOLCHAIN = Label("@jq.bzl//jq/toolchain:type")
 _SARIF_FILTER = "del(.runs[].invocations[]?.startTimeUtc, .runs[].invocations[]?.endTimeUtc)"
 
+# SQLFluff also reads user-level configuration from `~/.sqlfluff` and the user config directory,
+# and from every directory between home and the linted file. Bazel actions don't set HOME, so Python
+# falls back to the real home directory, and a developer's personal configuration could change
+# cached results. Point HOME at `bazel-out`, which always exists in the action's working directory
+# and holds no configuration files, so only the declared configuration files apply.
+_USER_CONFIG_ENV = {
+    "HOME": "bazel-out",
+    "XDG_CONFIG_HOME": "bazel-out/.config",
+}
+
 def sqlfluff_action(
         ctx,
         executable,
@@ -100,6 +110,7 @@ def sqlfluff_action(
             tools = [executable],
             stdout = stdout,
             exit_code = exit_code,
+            env = _USER_CONFIG_ENV,
             mnemonic = _MNEMONIC,
             progress_message = "Fixing %{label} with SQLFluff",
         )
@@ -114,7 +125,10 @@ def sqlfluff_action(
         )
         outputs.append(exit_code)
     else:
-        command = "{sqlfluff} \"$@\" >{stdout}".format(
+        # Print the report only when the action fails, so the violations appear in the build output.
+        # Keep writing it to the output file: the SARIF report is post-processed by jq, and printing
+        # it on success would flood the console.
+        command = "{sqlfluff} \"$@\" >{stdout} || {{ status=$?; cat {stdout} >&2; exit $status; }}".format(
             sqlfluff = executable.path,
             stdout = stdout.path,
         )
@@ -125,6 +139,7 @@ def sqlfluff_action(
         arguments = [action_args],
         tools = [executable],
         command = command,
+        env = _USER_CONFIG_ENV,
         mnemonic = _MNEMONIC,
         progress_message = "Linting %{label} with SQLFluff",
     )
